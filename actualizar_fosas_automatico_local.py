@@ -8,6 +8,7 @@ Sin --cargar solo descubre, descarga, transforma y valida; no escribe en Postgre
 """
 
 import argparse
+from contextlib import closing
 from getpass import getpass
 import os
 from pathlib import Path
@@ -21,16 +22,59 @@ sys.path.insert(0, str(CARPETA.parent / "ETL-SIEEJ"))
 
 from actualizar_fosas_local import (  # noqa: E402
     BASE_ESPERADA,
+    HOSTS_LOCALES,
     interpretar_corte,
     preparar_clave_para_cargador,
     validar_base,
     verificar_carga,
     verificar_nombre_corte,
 )
+
+
+def validar_base_y_catalogo_directo(settings, clave, corte):
+    """Consulta ambas bases locales sin usar la tabla foránea de postgres_fdw."""
+    if (settings.DB_NAME != BASE_ESPERADA or settings.DB_HOST not in HOSTS_LOCALES
+            or str(settings.DB_PORT) != "5432"):
+        raise ValueError("La configuración no apunta a la base local de pruebas; no se cargó nada.")
+    conexion = dict(host=settings.DB_HOST, port=settings.DB_PORT,
+                    user=settings.DB_USER, password=clave, connect_timeout=5)
+    with closing(psycopg2.connect(dbname=BASE_ESPERADA, **conexion)) as base:
+        with base.cursor() as cursor:
+            cursor.execute("SELECT current_database(), MAX(fecha_corte) FROM cat_publicaciones")
+            nombre, anterior = cursor.fetchone()
+            if nombre != BASE_ESPERADA:
+                raise ValueError("La conexión llegó a una base inesperada; no se cargó nada.")
+            if anterior is not None and corte <= anterior:
+                raise ValueError(
+                    f"El corte {corte:%Y-%m} no es posterior al último cargado "
+                    f"({anterior:%Y-%m}); no se reemplazará ningún corte."
+                )
+    from core.utils.normalize import normalize_text
+
+    with closing(psycopg2.connect(dbname="cvegeo_pruebas", **conexion)) as catalogo:
+        with catalogo.cursor() as cursor:
+            cursor.execute("SELECT current_database()")
+            if cursor.fetchone()[0] != "cvegeo_pruebas":
+                raise ValueError("La conexión al catálogo llegó a una base inesperada.")
+            cursor.execute(
+                "SELECT nomgeo, cve_mun FROM cvegeo_municipalities WHERE cve_ent = 14"
+            )
+            municipios = cursor.fetchall()
+    if len(municipios) != 125 or any(nombre is None or clave_mun is None
+                                     for nombre, clave_mun in municipios):
+        raise ValueError("El catálogo local no contiene los 125 municipios de Jalisco.")
+    mapeo = {normalize_text(nombre): clave_mun for nombre, clave_mun in municipios}
+    if len(mapeo) != 125:
+        raise ValueError("El catálogo contiene nombres municipales duplicados.")
+    return anterior, mapeo
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corte", type=interpretar_corte, required=True, help="Corte esperado AAAA-MM")
     parser.add_argument("--cargar", action="store_true", help="Cargar el corte validado en la base local de pruebas")
+    parser.add_argument("--sin-fdw", action="store_true",
+                        help="Leer municipios desde cvegeo_pruebas sin cargar postgres_fdw.dll")
     args = parser.parse_args()
 
     os.environ.setdefault("DB_HOST", "127.0.0.1")
@@ -47,7 +91,11 @@ def main() -> None:
         os.environ["DB_PASSWORD"] = clave
         from core.pipelines.fosas_clandestinas.config import settings
 
-        anterior = validar_base(settings, clave, args.corte)
+        catalogo_directo = None
+        if args.sin_fdw:
+            anterior, catalogo_directo = validar_base_y_catalogo_directo(settings, clave, args.corte)
+        else:
+            anterior = validar_base(settings, clave, args.corte)
         print(f"Base verificada: {settings.DB_NAME}; último corte: {anterior or 'ninguno'}.")
 
     # source() descubre el registro en el servidor; action() descarga el PDF.
@@ -83,10 +131,20 @@ def main() -> None:
         print("Solo validación: PostgreSQL no se modificó. Repite con --cargar después de revisar.")
         return
 
-    from core.pipelines.fosas_clandestinas.stages.load import FosasClandestinasLoad
+    import core.pipelines.fosas_clandestinas.stages.load as modulo_carga
 
     preparar_clave_para_cargador(settings, clave)
-    carga = FosasClandestinasLoad(mode="update")
+    if args.sin_fdw:
+        def obtener_municipios_sin_fdw(session, table="cvegeo_municipalities",
+                                      key="nomgeo", value="cve_mun", cve_ent=None,
+                                      is_normalize=False):
+            if (table, key, value, cve_ent, is_normalize) != (
+                    "cvegeo_municipalities", "nomgeo", "cve_mun", 14, True):
+                raise ValueError("Se solicitó un catálogo distinto al validado.")
+            return catalogo_directo
+
+        modulo_carga.get_cvegeo_mapping = obtener_municipios_sin_fdw
+    carga = modulo_carga.FosasClandestinasLoad(mode="update")
     try:
         cargadas = carga.action(transformados)
     finally:

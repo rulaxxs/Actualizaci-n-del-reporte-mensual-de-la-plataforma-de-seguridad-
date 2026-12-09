@@ -84,6 +84,8 @@ python ../reporte_nuevo_para_enviar/actualizar_fosas_automatico_local.py --corte
 
 Escribe la contraseña cuando la pida. El programa solo admite la base local `fosas_clandestinas_pruebas`, rechaza un corte ya cargado y comprueba al terminar el corte, los renglones y la vista mensual. No compartas la contraseña ni la guardes en el repositorio.
 
+Si Windows bloquea `postgres_fdw.dll` y también tienes la base local `cvegeo_pruebas` con los 125 municipios de Jalisco, agrega `--sin-fdw` al comando anterior. Esta opción consulta el catálogo directamente desde esa base con el mismo usuario y contraseña, y conserva la carga y las comprobaciones del ETL sin cambiar la configuración de seguridad de Windows.
+
 ## 5. Recibir el HTML y el Excel de incidencia del mes
 
 Se necesitan dos archivos del mismo periodo:
