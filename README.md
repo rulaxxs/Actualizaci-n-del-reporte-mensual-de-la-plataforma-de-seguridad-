@@ -17,7 +17,8 @@ Este repositorio local contiene el reporte HTML y un generador para actualizar l
 | `generar_tabla_desde_bd.py` | Lee la última publicación de la base de pruebas, verifica los totales y sustituye el título y las filas de la tabla. |
 | `actualizar_graficas_desde_html.mjs` | Toma nueve gráficas y las 16 filas de la tabla de delitos de un HTML mensual nuevo, conservando los textos corregidos y la tabla de inhumación. |
 | `generar_reporte_con_excel.py` | Recibe el Excel de incidencia del mes, consulta la última publicación de inhumación y genera juntos el HTML y el Excel combinado. |
-| `combinar_excel_reporte.py` | Conserva las hojas del Excel de incidencia y agrega únicamente `Sitios de inhumación`, usando `openpyxl` en Python. |
+| `combinar_excel_sin_recalcular.py` | Agrega `Sitios de inhumación` al Excel sin reescribir las hojas originales, sus fórmulas ni los resultados guardados. |
+| `combinar_excel_reporte.py` | Combinador anterior con `openpyxl`, conservado como referencia para libros sin fórmulas. |
 | `probar_pdf_sin_bd.py` | Prueba local del PDF de septiembre de 2026 y crea una vista previa sin cargar PostgreSQL ni publicar. |
 | `cargar_septiembre_pruebas.py` | Carga ese PDF solo en `fosas_clandestinas_pruebas`, conservando agosto y deteniéndose si septiembre ya existe. |
 | `actualizar_fosas_local.py` | Alternativa local para validar y cargar un PDF ya descargado. Reutiliza la transformación y carga de `ETL-SIEEJ`, sin su descubrimiento automático. |
@@ -157,7 +158,7 @@ cd ..\ETL-SIEEJ
 .\.venv\Scripts\python.exe ..\reporte_nuevo_para_enviar\generar_reporte_con_excel.py --excel-incidencia "C:\ruta\al\Excel-de-incidencia-del-mes.xlsx"
 ```
 
-Además de Python con `psycopg2`, esta opción necesita `openpyxl`. Instálalo una vez en el entorno virtual de `ETL-SIEEJ` con `.\.venv\Scripts\python.exe -m pip install -r ..\reporte_nuevo_para_enviar\requirements_excel.txt`. El Excel se genera con Python y no requiere Codex ni `@oai/artifact-tool`. Node.js sigue siendo necesario para `actualizar_graficas_desde_html.mjs`, que copia las gráficas del HTML recibido. El combinador detiene la ejecución si el Excel de incidencia contiene objetos o fórmulas que `openpyxl` podría alterar; el Excel de octubre de 2026 no los contiene.
+El generador usa Python con `psycopg2` para consultar PostgreSQL. El combinador actual del Excel usa solo la biblioteca estándar de Python; agrega la hoja al paquete XLSX sin reescribir las hojas originales, por lo que conserva también las fórmulas y las hojas ocultas del Excel de noviembre de 2026. Node.js sigue siendo necesario para `actualizar_graficas_desde_html.mjs`, que copia las gráficas del HTML recibido.
 
 El resultado queda en `reporte_nuevo_para_enviar/reportes_generados/AAAA_MM/` y contiene `reporte_mensual_AAAA_MM.html` y `plataforma_seguridad_al_DD_MM_AAAA.xlsx`, donde `DD_MM_AAAA` es el último día y el número de mes del corte de inhumación; por ejemplo, `plataforma_seguridad_al_31_10_2026.xlsx`. Para conservar las gráficas del mes recibido, pasa explícitamente `--plantilla` con el borrador generado por `actualizar_graficas_desde_html.mjs`; el valor por defecto puede contener gráficas anteriores. El botón «Descargar reporte del mes» del HTML abre la página oficial de reportes del IIEG y el botón «Datos abiertos» abre el repositorio oficial de datos: ninguno descarga directamente este Excel. El Excel se genera como archivo local separado, conserva las hojas originales de incidencia y agrega únicamente la pestaña `Sitios de inhumación`, cuyo título interno también dice `Sitios de inhumación`. No modifica ni el Excel de entrada ni la plantilla HTML.
 

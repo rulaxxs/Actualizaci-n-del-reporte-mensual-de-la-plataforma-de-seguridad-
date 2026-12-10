@@ -77,7 +77,7 @@ def main() -> None:
         excel_temporal = Path(temporal) / nombre
         json_path.write_text(json.dumps(datos, ensure_ascii=False), encoding='utf-8')
         subprocess.run([
-            sys.executable, str(CARPETA / 'combinar_excel_reporte.py'),
+            sys.executable, str(CARPETA / 'combinar_excel_sin_recalcular.py'),
             '--excel-incidencia', str(args.excel_incidencia.resolve()),
             '--datos-inhumacion', str(json_path), '--salida', str(excel_temporal),
         ], check=True)

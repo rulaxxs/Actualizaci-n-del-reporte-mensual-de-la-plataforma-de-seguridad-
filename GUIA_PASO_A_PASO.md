@@ -44,13 +44,9 @@ cd ETL-SIEEJ
 source .venv/bin/activate
 ```
 
-Si la terminal de Windows impide activar el entorno, usa `.\.venv\Scripts\python.exe` en lugar de `python` en los comandos siguientes. Ya con el entorno activo, instala una vez `openpyxl` para combinar el Excel:
+Si la terminal de Windows impide activar el entorno, usa `.\.venv\Scripts\python.exe` en lugar de `python` en los comandos siguientes. El combinador actual del Excel usa la biblioteca estándar de Python; el entorno del ETL debe tener sus propias dependencias instaladas.
 
-```sh
-python -m pip install -r ../reporte_nuevo_para_enviar/requirements_excel.txt
-```
-
-El combinador se detiene si un Excel nuevo contiene gráficos, objetos, tablas dinámicas, vínculos externos, macros o fórmulas que requieren revisión antes de guardar una copia.
+El combinador agrega una hoja al archivo XLSX sin reescribir las hojas originales. Esto conserva las fórmulas y las hojas ocultas del Excel recibido; revisa el archivo resultante antes de entregarlo.
 
 ## 2. Actualizar el código antes de empezar
 
@@ -124,7 +120,7 @@ El nombre del Excel usa el último día del mes, el número de mes y el año. El
 
 ## 8. Revisar y entregar
 
-Abre el HTML y el Excel. Revisa la fecha, gráficas, mapa, cifras, las cinco hojas del Excel y el nombre de la pestaña `Sitios de inhumación`. En el corte de octubre de 2026, la base contiene 266 renglones, mientras la tabla publicada muestra 265 periodos y 87 meses porque omite `oct-18` sin cifra. Ese ajuste está en el generador y no borra datos de PostgreSQL.
+Abre el HTML y el Excel. Revisa la fecha, gráficas, mapa, cifras, las cinco hojas visibles del Excel y el nombre de la pestaña `Sitios de inhumación`. El Excel recibido puede contener hojas ocultas que también se conservan. En el corte de octubre de 2026, la base contiene 266 renglones, mientras la tabla publicada muestra 265 periodos y 87 meses porque omite `oct-18` sin cifra. Ese ajuste está en el generador y no borra datos de PostgreSQL.
 
 Entrega los archivos finales a quien revise y publique el reporte. Los archivos generados están excluidos de Git: **subir este repositorio actualiza el código y la documentación, no la página pública ni los reportes mensuales ya generados**.
 
