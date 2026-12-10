@@ -12,6 +12,7 @@ from contextlib import closing
 from getpass import getpass
 import os
 from pathlib import Path
+import re
 import sys
 
 import psycopg2
@@ -31,7 +32,7 @@ from actualizar_fosas_local import (  # noqa: E402
 )
 
 
-def validar_base_y_catalogo_directo(settings, clave, corte):
+def validar_base_y_catalogo_directo(settings, clave, corte, corregir_corte=False):
     """Consulta ambas bases locales sin usar la tabla foránea de postgres_fdw."""
     if (settings.DB_NAME != BASE_ESPERADA or settings.DB_HOST not in HOSTS_LOCALES
             or str(settings.DB_PORT) != "5432"):
@@ -44,11 +45,14 @@ def validar_base_y_catalogo_directo(settings, clave, corte):
             nombre, anterior = cursor.fetchone()
             if nombre != BASE_ESPERADA:
                 raise ValueError("La conexión llegó a una base inesperada; no se cargó nada.")
-            if anterior is not None and corte <= anterior:
+            if anterior is not None and (corte < anterior or
+                                         (corte == anterior and not corregir_corte)):
                 raise ValueError(
                     f"El corte {corte:%Y-%m} no es posterior al último cargado "
                     f"({anterior:%Y-%m}); no se reemplazará ningún corte."
                 )
+            if corregir_corte and corte != anterior:
+                raise ValueError("Solo se puede corregir el último corte ya cargado.")
     from core.utils.normalize import normalize_text
 
     with closing(psycopg2.connect(dbname="cvegeo_pruebas", **conexion)) as catalogo:
@@ -75,13 +79,17 @@ def main() -> None:
     parser.add_argument("--cargar", action="store_true", help="Cargar el corte validado en la base local de pruebas")
     parser.add_argument("--sin-fdw", action="store_true",
                         help="Leer municipios desde cvegeo_pruebas sin cargar postgres_fdw.dll")
+    parser.add_argument("--corregir-corte", action="store_true",
+                        help="Reemplazar únicamente el último corte ya cargado, después de validarlo")
     args = parser.parse_args()
+    if args.corregir_corte and (not args.cargar or not args.sin_fdw):
+        parser.error("--corregir-corte requiere --cargar y --sin-fdw.")
 
     os.environ.setdefault("DB_HOST", "127.0.0.1")
     os.environ.setdefault("DB_PORT", "5432")
     os.environ.setdefault("DB_NAME", BASE_ESPERADA)
     from core.pipelines.fosas_clandestinas.stages.extract import FosasClandestinasExtract
-    from core.pipelines.fosas_clandestinas.stages.transform import FosasClandestinasTransform
+    import core.pipelines.fosas_clandestinas.stages.transform as modulo_transformacion
 
     clave = None
     if args.cargar:
@@ -93,7 +101,9 @@ def main() -> None:
 
         catalogo_directo = None
         if args.sin_fdw:
-            anterior, catalogo_directo = validar_base_y_catalogo_directo(settings, clave, args.corte)
+            anterior, catalogo_directo = validar_base_y_catalogo_directo(
+                settings, clave, args.corte, args.corregir_corte
+            )
         else:
             anterior = validar_base(settings, clave, args.corte)
         print(f"Base verificada: {settings.DB_NAME}; último corte: {anterior or 'ninguno'}.")
@@ -113,13 +123,19 @@ def main() -> None:
 
     import pandas as pd
 
-    transformados = FosasClandestinasTransform().action(pd.DataFrame(descargadas))
+    # La edición de noviembre imprime 11//2026 en el sitio 262.
+    modulo_transformacion.MONTH_YEAR_RE = re.compile(r"^(\d{1,2})/{1,2}(\d{2,4})$")
+    transformados = modulo_transformacion.FosasClandestinasTransform().action(pd.DataFrame(descargadas))
     filas = transformados["stg"]
     if filas.empty or filas["fecha_inicio"].isna().any():
         raise ValueError("El ETL no pudo extraer filas válidas con fecha de inicio; no se cargó nada.")
     if filas["fecha_inicio"].gt(args.corte).any():
         raise ValueError("Hay fechas de inicio posteriores al corte; no se cargó nada.")
     numerados = filas.loc[filas["consecutivo"] > 0, "consecutivo"].nunique()
+    numeros = {int(n) for n in filas.loc[filas["consecutivo"] > 0, "consecutivo"]}
+    faltantes = sorted(set(range(1, max(numeros, default=0) + 1)) - numeros)
+    if not numeros or faltantes:
+        raise ValueError(f"Faltan sitios numerados en el PDF extraído: {faltantes[:20]}; no se cargó nada.")
     especial = filas["consecutivo"].eq(0).any()
     print(
         f"Validación: corte {args.corte:%Y-%m}; {len(filas)} renglones; "

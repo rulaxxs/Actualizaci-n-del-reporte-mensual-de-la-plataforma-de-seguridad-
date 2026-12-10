@@ -82,6 +82,8 @@ Escribe la contraseña cuando la pida. El programa solo admite la base local `fo
 
 Si Windows bloquea `postgres_fdw.dll` y también tienes la base local `cvegeo_pruebas` con los 125 municipios de Jalisco, agrega `--sin-fdw` al comando anterior. Esta opción consulta el catálogo directamente desde esa base con el mismo usuario y contraseña, y conserva la carga y las comprobaciones del ETL sin cambiar la configuración de seguridad de Windows.
 
+**Corrección del corte de noviembre de 2026:** el PDF escribe `11//2026` en el sitio 262. El ejecutor local acepta esa fecha y comprueba que no falten números de sitio. Si el corte de noviembre ya se cargó antes de esta corrección, ejecuta el mismo comando con `--corte 2026-11 --cargar --sin-fdw --corregir-corte`. Esta opción solo permite reemplazar el último corte existente; después debe informar 268 renglones, 263 sitios numerados y 89 meses en la vista. Regenera el HTML y el Excel con `--reemplazar` únicamente después de comprobar la carga.
+
 ## 5. Recibir el HTML y el Excel de incidencia del mes
 
 Se necesitan dos archivos del mismo periodo:
